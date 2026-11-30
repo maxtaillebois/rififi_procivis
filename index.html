@@ -235,7 +235,7 @@ try{if(navigator.keyboard&&navigator.keyboard.getLayoutMap)navigator.keyboard.ge
 const KFB={q:'KeyA',a:'KeyA',d:'KeyD',z:'KeyW',w:'KeyW',s:'KeyS',f:'KeyF',g:'KeyG',h:'KeyH',i:'KeyI',o:'KeyO',p:'KeyP'};
 const kc=e=>e.code&&e.code!=='Unidentified'?e.code:(KFB[(e.key||'').toLowerCase()]||e.key||'');
 let TOUCH=false,KEYB=false;
-addEventListener('keydown',e=>{const c=kc(e);KEYB=true;
+addEventListener('keydown',e=>{const c=kc(e);KEYB=true;PADON=false;
   if(!down[c])press[c]=1;down[c]=1;audioInit();if(AC&&AC.state==='suspended')AC.resume();
   if(e.key==='m'||e.key==='M'){muted=!muted;}
   if(/^Arrow|Space|Enter|Backspace/.test(c))e.preventDefault();
@@ -247,7 +247,7 @@ addEventListener('pointerdown',e=>{try{window.focus();}catch(_){}if(e.pointerTyp
 function setKey(c,on){if(on){if(!down[c])press[c]=1;down[c]=1;}else down[c]=0;}
 function touchOn(){if(TOUCH)return;TOUCH=true;document.body.classList.add('touch');fit();}
 if(navigator.maxTouchPoints>0&&window.matchMedia&&matchMedia('(pointer:coarse)').matches)touchOn();
-const tk=s=>TOUCH&&!KEYB?s.replace(/ENTRÉE/g,'VALIDER').replace(/ÉCHAP/g,'RETOUR'):s;
+const tk=s=>PADON?s.replace(/ENTRÉE/g,'A').replace(/ÉCHAP/g,'B'):TOUCH&&!KEYB?s.replace(/ENTRÉE/g,'VALIDER').replace(/ÉCHAP/g,'RETOUR'):s;
 (function(){
   const $=i=>document.getElementById(i),pad=$('pad'),knob=pad.querySelector('b');let pid=null;
   function mv(e){const r=pad.getBoundingClientRect(),h=r.width/2;let dx=e.clientX-r.left-h,dy=e.clientY-r.top-h;if(ROT)[dx,dy]=[dy,-dx];const d=Math.hypot(dx,dy),on=d>h*.22,ax=Math.abs(dx),ay=Math.abs(dy);
@@ -283,8 +283,39 @@ const tk=s=>TOUCH&&!KEYB?s.replace(/ENTRÉE/g,'VALIDER').replace(/ÉCHAP/g,'RETO
   addEventListener('scroll',unzoom);
 })();
 addEventListener('blur',()=>{for(const k in down)down[k]=0;});
-function readInp(i,both){const c=CTRL[i],o={l:down[c.l],r:down[c.r],u:down[c.u],d:down[c.d],p:press[c.p],k:press[c.k],s:press[c.s]};
-  if(both){const d=CTRL[1];o.l=o.l||down[d.l];o.r=o.r||down[d.r];o.u=o.u||down[d.u];o.d=o.d||down[d.d];o.p=o.p||press[d.p];o.k=o.k||press[d.k];o.s=o.s||press[d.s];}return o;}
+/* ---------------- Manettes (30/11/2026) ---------------- */
+// La première manette qui appuie sur un bouton joue le joueur 1, la deuxième le joueur 2. Chaque bouton « appuie »
+// sur la touche du clavier correspondante. En combat : X = poing, A = pied, B ou Y (ou gâchette droite) = spécial,
+// croix ou stick gauche = déplacement, Menu = pause. Dans les menus : A = valider, B = retour, Menu = valider.
+let PADON=false,NPAD=0,padCtx='';const padSlot=[null,null],padHeld=[{},{}];
+function getPads(){try{return navigator.getGamepads?navigator.getGamepads()||[]:[];}catch(e){return[];}}
+function pollPads(){
+  const gs=getPads();
+  for(let j=0;j<gs.length;j++){const gp=gs[j];if(!gp||!gp.connected||padSlot.includes(gp.index)||!gp.buttons.some(b=>b.pressed))continue;
+    const f=padSlot.indexOf(null);if(f>=0)padSlot[f]=gp.index;}
+  const inF=scene==='fight'&&!paused,ctx=inF?'f':'m',chg=ctx!==padCtx;padCtx=ctx;NPAD=0;
+  for(let i=0;i<2;i++){
+    let gp=null;if(padSlot[i]!=null){for(const q of gs)if(q&&q.index===padSlot[i]&&q.connected)gp=q;if(!gp)padSlot[i]=null;}
+    const want={},c=CTRL[i];
+    if(gp){NPAD++;
+      const b=n=>!!(gp.buttons[n]&&(gp.buttons[n].pressed||gp.buttons[n].value>.5)),ax=gp.axes[0]||0,ay=gp.axes[1]||0;
+      if(b(14)||ax<-.5)want[c.l]=1;if(b(15)||ax>.5)want[c.r]=1;if(b(12)||ay<-.6)want[c.u]=1;if(b(13)||ay>.55)want[c.d]=1;
+      if(inF){if(b(2))want[c.p]=1;if(b(0))want[c.k]=1;if(b(1)||b(3)||b(5)||b(7))want[c.s]=1;if(b(9))want.Escape=1;}
+      else{if(b(0))want[i&&scene==='select'&&mode===2?'KeyI':'KeyF']=1;if(b(1))want.Escape=1;
+        if(b(9))want[scene==='fight'?'Escape':'Enter']=1;if(b(3)&&scene==='fight')want.Backspace=1;}
+    }
+    const h=padHeld[i];
+    for(const k in h)if(!want[k]){down[k]=0;delete h[k];}
+    for(const k in want)if(!h[k]){h[k]=1;PADON=true;audioInit();if(AC&&AC.state==='suspended')AC.resume();
+      if(chg)down[k]=1;else setKey(k,true);}          // un bouton resté enfoncé au changement d'écran ne déclenche rien
+  }
+}
+// vibration de la manette du joueur touché (en solo, les deux manettes jouent le joueur 1)
+function rumble(i,big){if(!NPAD||(mode===1&&i))return;try{const gs=getPads();
+  for(const s of mode===1?[0,1]:[i]){let gp=null;for(const q of gs)if(q&&padSlot[s]!=null&&q.index===padSlot[s])gp=q;
+    const v=gp&&gp.vibrationActuator;if(v&&v.playEffect){const r=v.playEffect('dual-rumble',{duration:big?220:110,strongMagnitude:big?.9:.4,weakMagnitude:big?.6:.5});if(r&&r.catch)r.catch(()=>{});}}}catch(e){}}
+function readInp(i,both){const c=CTRL[i],o={l:down[c.l],r:down[c.r],u:down[c.u],d:down[c.d],p:press[c.p],k:press[c.k],s:press[c.s],ph:down[c.p],kh:down[c.k]};
+  if(both){const d=CTRL[1];o.l=o.l||down[d.l];o.r=o.r||down[d.r];o.u=o.u||down[d.u];o.d=o.d||down[d.d];o.p=o.p||press[d.p];o.k=o.k||press[d.k];o.s=o.s||press[d.s];o.ph=o.ph||down[d.p];o.kh=o.kh||down[d.k];}return o;}
 const kOK=()=>press.Enter||press.Space||press.NumpadEnter,kBack=()=>press.Escape;
 
 /* ---------------- Décors ---------------- */
@@ -300,8 +331,17 @@ const MOVES={
  kick:{su:7,ac:4,rec:13,dmg:10,range:74,h:-92,stun:17,push:8,gut:1},
  low:{su:8,ac:4,rec:16,dmg:8,range:78,h:-8,stun:0,push:5,kd:true},
  air:{su:3,ac:16,rec:40,dmg:9,range:66,h:-44,stun:16,push:7},
- special:{su:13,ac:1,rec:27,dmg:13,range:0,h:-104}
+ special:{su:13,ac:1,rec:27,dmg:13,range:0,h:-104},
+ // coups d'enchaînement (30/11/2026) : ils ne sortent qu'à la suite d'un coup qui a touché, sauf le coup de pied sauté
+ punch2:{su:3,ac:3,rec:12,dmg:5,range:66,h:-124,stun:16,push:4},
+ lowkick:{su:5,ac:3,rec:12,dmg:5,range:74,h:-26,stun:16,push:4},
+ high:{su:7,ac:4,rec:20,dmg:10,range:80,h:-140,stun:0,push:10,kd:true},
+ flying:{su:7,ac:8,rec:18,dmg:12,range:58,h:-84,stun:0,push:9,kd:true}
 };
+for(const k in MOVES)MOVES[k].n=k;
+// suite possible après un coup qui a touché : p = poing, k = pied
+const CHAIN={punch:{p:'punch2',k:'lowkick'},punch2:{k:'high'},lowkick:{k:'low'},kick:{k:'low',p:'punch2'}};
+const CSCALE=[1,.85,.7];
 function frameOf(f){
   const m=f.move,t=f.mt;
   switch(f.st){
@@ -310,9 +350,11 @@ function frameOf(f){
    case'crouch':return 10;
    case'jump':if(m===MOVES.air&&t>=m.su&&t<m.su+m.ac)return 18;return Math.abs(f.vy)<5?12:11;
    case'atk':
-     if(m===MOVES.punch)return t<m.su||t>m.su+m.ac+6?13:14;
-     if(m===MOVES.kick)return t<m.su||t>m.su+m.ac+5?15:16;
+     if(m===MOVES.punch||m===MOVES.punch2)return t<m.su||t>m.su+m.ac+6?13:14;
+     if(m===MOVES.kick||m===MOVES.high)return t<m.su||t>m.su+m.ac+5?15:16;
      if(m===MOVES.low)return t<m.su-2||t>m.su+m.ac+8?10:17;
+     if(m===MOVES.lowkick)return t<m.su-1||t>m.su+m.ac+5?10:17;
+     if(m===MOVES.flying)return t<m.su-1?10:t<m.su+m.ac+3?18:10;
      return t<m.su-3||t>m.su+m.ac+22?27:28;
    case'block':return f.low?20:19;
    case'hit':return f.gut?22:21;
@@ -323,8 +365,12 @@ function frameOf(f){
   return 0;
 }
 function drawSprite(ch,fr,x,y,dir){g.save();g.translate(Math.round(x),Math.round(y));g.scale(dir,1);g.drawImage(ch.sheet,(fr%6)*256,Math.floor(fr/6)*224,256,224,-112,-206,256,224);g.restore();}
-function drawFighter(f,cx){drawSprite(f.ch,frameOf(f),f.x-(cx||0),f.y,f.dir);
-  const m=f.move;if(f.st==='atk'&&m&&m!==MOVES.special){const t=f.mt-m.su;if(t>=0&&t<=m.ac+3){const x=Math.round(f.x-(cx||0)+f.dir*(m.range+10)),y=f.y+(m===MOVES.kick?-127:m.h);g.globalAlpha=1-t/(m.ac+4);
+// petit bond pendant le high kick et le coup de pied sauté
+function hop(f){const m=f.move;if(f.st!=='atk'||!m)return 0;const t=f.mt-m.su;
+  if(m===MOVES.high)return t>=-3&&t<m.ac+6?Math.round(Math.sin((t+3)/(m.ac+9)*Math.PI)*16):0;
+  if(m===MOVES.flying)return t>=-1&&t<m.ac+3?Math.round(Math.sin((t+1)/(m.ac+4)*Math.PI)*26):0;return 0;}
+function drawFighter(f,cx){drawSprite(f.ch,frameOf(f),f.x-(cx||0),f.y-hop(f),f.dir);
+  const m=f.move;if(f.st==='atk'&&m&&m!==MOVES.special){const t=f.mt-m.su;if(t>=0&&t<=m.ac+3){const x=Math.round(f.x-(cx||0)+f.dir*(m.range+10)),y=f.y+(m===MOVES.kick?-127:m===MOVES.high?-143:m.h);g.globalAlpha=1-t/(m.ac+4);
     for(let i=-2;i<3;i++){const w=30-Math.abs(i)*9;R(i?'#ffffff':YEL,f.dir>0?x-w:x,y+i*4-1,w,2);}g.globalAlpha=1;}}}
 function shadow(x,wd){R('rgba(10,8,24,.38)',x-wd/2,FLOOR+1,wd,6);R('rgba(10,8,24,.38)',x-wd/2+6,FLOOR-1,wd-12,10);}
 
@@ -333,30 +379,35 @@ let P=[],projs=[],fx=[],stopT=0,shake=0,stage=STAGES[0],stageN=0;
 function newFighter(ch,i,cpu){return{ch,i,cpu,x:0,y:FLOOR,vx:0,vy:0,dir:i?-1:1,st:'idle',t:0,hp:100,lag:100,gauge:0,move:null,mt:0,hitDone:false,stun:0,inv:0,wins:0,guard:false,low:false,ph:i*11,ai:{timer:20,plan:'wait'}};}
 function resetRound(){P.forEach((f,i)=>{Object.assign(f,{x:SW/2+(i?130:-130),y:FLOOR,vx:0,vy:0,dir:i?-1:1,st:'idle',t:0,hp:100,lag:100,move:null,stun:0,inv:0,guard:false});});projs=[];fx=[];cam=160;}
 const free=f=>f.st==='idle'||f.st==='walk'||f.st==='crouch';
-function startMove(f,n){f.st='atk';f.move=MOVES[n];f.mt=0;f.t=0;f.hitDone=false;f.propDone=false;if(n==='special'){f.gauge-=34;SFX.spec();SFX.cry(f.ch.sx);fx.push({x:f.x,y:0,t:-26,k:'c',s:f.ch.cry,f});}else SFX.swing();}
+function startMove(f,n,chain){f.st='atk';f.move=MOVES[n];f.mt=0;f.t=0;f.hitDone=false;f.propDone=false;f.conn=false;f.buf='';f.combo=chain?(f.combo||0)+1:0;if(n==='special'){f.gauge-=34;SFX.spec();SFX.cry(f.ch.sx);fx.push({x:f.x,y:0,t:-26,k:'c',s:f.ch.cry,f});}else SFX.swing();}
+// Tous les coups spéciaux portent à peu près à la même distance du lanceur (demande du 30/11/2026) :
+// les projectiles s'éteignent au-delà, ils ne traversent plus tout l'écran.
+const REACH=300;
 function spawnSpec(f,o){
-  const k=f.ch.sx,d=f.dir,N=q=>projs.push(Object.assign({o:f,t:0,k,d,dmg:13,stun:18,push:8,kd:false,r:28,vx:0,vy:0},q));
+  const k=f.ch.sx,d=f.dir,N=q=>projs.push(Object.assign({o:f,t:0,k,d,dmg:13,stun:18,push:8,kd:false,r:28,vx:0,vy:0,sx0:f.x},q));
   switch(k){
    case'sonic':N({x:f.x+d*50,y:FLOOR-112,vx:d*8.2,r:30});break;
    case'heart':N({x:f.x+d*64,y:FLOOR-104,vx:d*4.4,r:42,dmg:16,push:10});break;
    case'notes':for(let i=0;i<3;i++)N({x:f.x+d*52,y:FLOOR-112,vx:d*7,dl:i*7,ph:i*2.1,dmg:6,stun:12,push:4,r:22});break;
    case'crows':[-96,-44].forEach((h,i)=>N({x:f.x-d*20,y:FLOOR+h,vx:d*(8.8-i*.6),dl:i*5,dmg:6,stun:12,push:5,r:22}));break;
    case'fire':N({x:f.x+d*46,y:FLOOR,vx:d*6.6,r:26,gnd:1,dmg:14});break;
-   case'ring':N({x:f.x,y:FLOOR-70,rad:10,life:20,dmg:12,push:13,stun:20});shake=5;break;
+   case'ring':N({x:f.x,y:FLOOR-70,rad:10,life:30,dmg:12,push:13,stun:20});shake=5;break;
    case'bass':[-1,1].forEach(q=>N({x:f.x+q*30,y:FLOOR,vx:q*8.5,r:26,gnd:1,life:30,dmg:13,push:9}));shake=10;break;
    case'beam':N({x:f.x+d*26,y:FLOOR-116,len:0,life:16,dmg:13,push:9});break;
    case'gust':N({x:f.x+d*10,y:FLOOR-90,len:0,life:24,dmg:9,push:16,kd:true});break;
-   case'drop':N({x:clamp(o.x,cam+30,cam+W-30),y:-30,vy:1,r:34,dmg:15,kd:true,push:6});break;
+   case'drop':{const tx=()=>clamp(clamp(o.x,f.x-REACH+34,f.x+REACH-34),cam+30,cam+W-30);     // deux boules : la 2e vise l'adversaire là où il s'est sauvé
+     N({x:tx(),y:-30,vy:1,r:34,dmg:15,kd:true,push:6});N({x:tx(),y:-30,vy:1,r:34,dmg:15,kd:true,push:6,dl:16,tx});break;}
   }
 }
 function updSpec(p){
   const o=p.o===P[0]?P[1]:P[0];p.t++;
   if(p.dl&&p.t<=p.dl)return;
+  if(p.tx&&p.t===p.dl+1)p.x=p.tx();
   p.x+=p.vx;p.y+=p.vy;
   let hit=false;const dx=o.x-p.x,top=o.y-(o.st==='crouch'?126:178),multi=p.k==='ring'||p.k==='beam'||p.k==='gust';
   switch(p.k){
    case'ring':p.rad+=9;hit=Math.abs(dx)<p.rad+16&&o.y>FLOOR-110;break;
-   case'beam':p.len=Math.min(340,p.len+60);hit=dx*p.d>0&&dx*p.d<p.len+20&&p.y>top&&p.y<o.y;break;
+   case'beam':p.len=Math.min(260,p.len+52);hit=dx*p.d>0&&dx*p.d<p.len+20&&p.y>top&&p.y<o.y;break;
    case'gust':p.len=Math.min(270,p.len+30);hit=dx*p.d>0&&dx*p.d<p.len+20;break;
    case'drop':p.vy+=.42;hit=Math.abs(dx)<p.r&&p.y+16>top&&p.y-16<o.y;
      if(p.y>=FLOOR-16){p.dead=true;fx.push({x:p.x,y:FLOOR-16,t:0,k:'h',s:'CLING !'});SFX.block();shake=6;}break;
@@ -370,6 +421,8 @@ function updSpec(p){
     const was=o.hp;hurt(p.o,o,p.dmg,p.stun,p.push,p.kd,{x:multi?o.x:p.x,y:multi?o.y-100:p.gnd?FLOOR-34:p.y});
     if(p.k==='gust'&&o.hp<was&&(o.st==='down'||o.st==='ko')){o.vx=p.d*10;o.vy=-10;}
   }
+  if(p.vx&&!p.dead&&Math.abs(p.x-p.sx0)>REACH-p.r){p.dead=true;                              // au bout de sa portée, le projectile s'éteint
+    for(let i=0;i<5;i++)fx.push({x:p.x+rnd(-10,10),y:(p.gnd?FLOOR-20:p.y)+rnd(-12,12),t:18,k:'e',c:pick(['#ffffff','#ffe070','#c0c4e0'])});}
   if(p.x<cam-80||p.x>cam+W+80)p.dead=true;
 }
 function upd(f,o,inp){
@@ -378,6 +431,7 @@ function upd(f,o,inp){
     f.dir=o.x>=f.x?1:-1;const fwd=f.dir>0?inp.r:inp.l,back=f.dir>0?inp.l:inp.r;
     f.guard=!!back;f.low=!!inp.d;
     if(inp.s&&f.gauge>=34)return startMove(f,'special');
+    if(!inp.d&&((inp.p&&(inp.k||inp.kh))||(inp.k&&inp.ph)))return startMove(f,'flying');   // poing + pied ensemble
     if(inp.p)return startMove(f,inp.d?'low':'punch');
     if(inp.k)return startMove(f,inp.d?'low':'kick');
     if(inp.u){f.st='jump';f.t=0;f.vy=-13.6;f.vx=(fwd?1:back?-1:0)*4.6*f.dir*f.ch.spd;f.move=null;SFX.jump();return;}
@@ -390,7 +444,17 @@ function upd(f,o,inp){
   }else if(f.st==='atk'){
     const m=f.move;f.mt++;
     if(m===MOVES.special&&f.mt===m.su)spawnSpec(f,o);
-    if(f.mt>=m.su+m.ac+m.rec){f.st='idle';f.move=null;f.t=0;}
+    // les deux touches presque en même temps : le coup de départ devient un coup de pied sauté
+    if(!f.combo&&f.mt<=3&&((m===MOVES.punch&&inp.k)||(m===MOVES.kick&&inp.p)))return startMove(f,'flying');
+    if(m===MOVES.flying&&f.mt>=m.su&&f.mt<m.su+m.ac)f.x+=f.dir*7;
+    // enchaînement : la touche suivante, appuyée une fois le coup parti, sort dès que le coup a touché
+    const nx=CHAIN[m.n];
+    // (on retient jusqu'à deux touches d'avance, pour que la suite sorte même si on tape vite)
+    if(f.combo<2&&f.mt>=(f.combo?0:2))f.buf=(f.buf+(inp.q||(inp.p?'p':'')+(inp.k?'k':''))).slice(0,2-f.combo);
+    if(f.conn&&f.buf&&f.combo<2){const n=nx&&nx[f.buf[0]],rest=f.buf.slice(1);
+      if(!n)f.buf='';
+      else{o.vx*=.35;f.x+=f.dir*clamp((o.x-f.x)*f.dir-(MOVES[n].range-6),0,48);startMove(f,n,true);f.buf=rest;return;}}   // on colle à l'adversaire pour que la suite porte
+    if(f.mt>=m.su+m.ac+m.rec){f.st='idle';f.move=null;f.t=0;f.combo=0;}
   }else if(f.st==='hit'||f.st==='block'){
     f.x+=f.vx;f.vx*=.82;if(--f.stun<=0){f.st='idle';f.t=0;}
   }else if(f.st==='down'||f.st==='ko'){
@@ -403,9 +467,11 @@ function hurt(a,o,dmg,stun,push,kd,proj,gut){
   const away=o.x>=a.x?1:-1,hx=(proj?proj.x:o.x-away*22),hy=proj?proj.y:a.y+a.move.h;
   if(o.guard&&free(o)){o.st='block';o.stun=proj?14:10;o.vx=away*(push+2);o.t=0;o.gauge=Math.min(100,o.gauge+3);if(proj)o.hp=Math.max(1,o.hp-2);
     fx.push({x:hx,y:hy,t:0,k:'b'});SFX.block();stopT=3;return;}
-  dmg=Math.round(dmg*a.ch.pow);o.hp=Math.max(0,o.hp-dmg);a.gauge=Math.min(100,a.gauge+(proj?3:9));o.gauge=Math.min(100,o.gauge+6);
-  fx.push({x:hx,y:hy,t:0,k:'h',s:pick(BOOM)});stopT=dmg>9?8:5;shake=dmg>9?8:4;cheer=Math.max(cheer,dmg>9?60:24);o.move=null;o.t=0;o.gut=!!gut;
+  const cb=proj?0:(a.combo||0);if(!proj)a.conn=true;
+  dmg=Math.round(dmg*a.ch.pow*CSCALE[cb]);o.hp=Math.max(0,o.hp-dmg);a.gauge=Math.min(100,a.gauge+(proj?3:9));o.gauge=Math.min(100,o.gauge+6);
+  if(cb)fx=fx.filter(q=>!q.cb);fx.push({x:hx,y:hy,t:0,k:'h',s:cb?(cb+1)+' COUPS !':pick(BOOM),cb});stopT=dmg>9?8:5;shake=dmg>9?8:4;cheer=Math.max(cheer,dmg>9?60:24);o.move=null;o.t=0;o.gut=!!gut;
   propHit(o.x+away*18,50);                                    // l'adversaire encaisse juste devant un objet : l'objet prend aussi
+  rumble(o.i,dmg>9||kd||o.hp<=0);
   if(o.hp<=0){cheer=240;o.st='ko';o.vy=-11;o.vx=away*6;o.y-=1;SFX.big();}
   else if(kd||o.y<FLOOR){o.st='down';o.vy=-9;o.vx=away*5;o.y-=1;SFX.big();}
   else{o.st='hit';o.stun=stun;o.vx=away*push;SFX.hit();}
@@ -419,6 +485,10 @@ function tryHit(f,o){
 }
 function cpuInp(f,o,lv){
   const a=f.ai,inp={},d=Math.abs(o.x-f.x),to=f.dir>0?'r':'l',aw=f.dir>0?'l':'r';
+  if(f.st==='atk'&&f.conn&&!f.buf&&f.move&&CHAIN[f.move.n]&&(f.combo||0)<2){
+    if(a.ch===undefined)a.ch=Math.random()<.25+lv.aggr*.6;
+    if(a.ch){const c=CHAIN[f.move.n];inp[pick(Object.keys(c))]=true;a.ch=undefined;}return inp;}
+  if(free(f))a.ch=undefined;
   if(!free(f)&&f.st!=='jump'){a.timer=Math.min(a.timer,6);return inp;}
   const threat=(o.move&&o.move!==MOVES.special&&o.mt<o.move.su+o.move.ac&&d<o.move.range+62)||(o.move===MOVES.special&&d<330)||projs.some(p=>p.o!==f&&!p.done&&(p.vx?Math.abs(p.x-f.x)<120&&(p.vx>0)===(f.x>p.x):true));
   if(threat){if(a.react===undefined)a.react=Math.random()<lv.block?(Math.random()<.25&&d>150?2:1):0;}else a.react=undefined;
@@ -428,8 +498,8 @@ function cpuInp(f,o,lv){
   if(--a.timer<=0){
     const r=Math.random();a.timer=ri(lv.think,lv.think+16);
     const near=f.ch.sx==='ring'||f.ch.sx==='bass';
-    if(d>280)a.plan=f.gauge>=34&&r<.45&&!near?'special':r<.9?'approach':'wait';
-    else if(d>100)a.plan=r<.5?'approach':r<.5+(f.gauge>=34&&(!near||d<190)?.2:0)?'special':r<.82?'jumpin':r<.92?'retreat':'wait';
+    if(d>280)a.plan=f.gauge>=34&&r<.45&&!near&&d<REACH-20?'special':r<.9?'approach':'wait';
+    else if(d>100)a.plan=d<170&&r<.1+lv.aggr*.12?'fly':r<.5?'approach':r<.5+(f.gauge>=34&&(!near||d<190)?.2:0)?'special':r<.82?'jumpin':r<.92?'retreat':'wait';
     else a.plan=near&&f.gauge>=34&&r<.14?'special':r<lv.aggr?pick(['punch','punch','kick','kick','low']):r<.9?'retreat':'wait';
   }
   switch(a.plan){
@@ -440,6 +510,7 @@ function cpuInp(f,o,lv){
    case'punch':inp.p=true;a.plan=Math.random()<lv.aggr*.6?'kick':'wait';a.timer=14;break;
    case'kick':inp.k=true;a.plan='wait';a.timer=18;break;
    case'low':inp.d=true;inp.k=true;a.plan='wait';a.timer=22;break;
+   case'fly':inp.p=true;inp.k=true;a.plan='wait';a.timer=26;break;
   }
   return inp;
 }
@@ -464,21 +535,42 @@ function sTitle(){
   st.i=st.i||0;if(press.ArrowDown||press.KeyS){st.i=(st.i+1)%3;SFX.blip();}if(press.ArrowUp||press.KeyW){st.i=(st.i+2)%3;SFX.blip();}
   R('rgba(10,6,26,.6)',210,188,220,96);
   items.forEach((s,i)=>{const on=i===st.i;txt((on?'> ':'')+s+(on?' <':''),320,198+i*28,{k:2,a:'c',c:on?((tick>>3)&1?'#ffffff':YEL):'#aab0d0'});});
-  txt(TOUCH&&!KEYB?'TOUCHE TON CHOIX, OU CROIX PUIS VALIDER':'ENTRÉE : VALIDER     M : SON     F11 : PLEIN ÉCRAN',320,TOUCH&&!KEYB?314:340,{a:'c',c:'#c0c4e0'});
+  txt(PADON?'A : VALIDER     B : RETOUR     MENU : PAUSE':TOUCH&&!KEYB?'TOUCHE TON CHOIX, OU CROIX PUIS VALIDER':'ENTRÉE : VALIDER     M : SON     F11 : PLEIN ÉCRAN',320,TOUCH&&!KEYB&&!PADON?314:340,{a:'c',c:'#c0c4e0'});
+  if(NPAD)txt(NPAD>1?'2 MANETTES CONNECTÉES':'1 MANETTE CONNECTÉE',320,TOUCH&&!KEYB&&!PADON?300:326,{a:'c',c:'#70e0a0',o:'#1a1020'});
   if(st.msg>st.t)txt('LE DUEL SE JOUE À DEUX SUR UN CLAVIER.',320,296,{a:'c',c:YEL,o:'#1a1020'});
   if(TAP&&TAP.x>196&&TAP.x<444)for(let i=0;i<3;i++)if(TAP.y>=194+i*28&&TAP.y<194+(i+1)*28){st.i=i;press.Enter=1;}
-  if(kOK()||press.KeyF){SFX.ok();if(st.i===2)go('help');else if(st.i===1&&TOUCH&&!KEYB){st.msg=st.t+150;}else{mode=st.i+1;go('select',{c:[sel[0],mode===2?(sel[1]<0||sel[1]===sel[0]?(sel[0]+2)%CH.length:sel[1]):-1],ok:[false,false]});}}
+  if(kOK()||press.KeyF){SFX.ok();if(st.i===2)go('help');else if(st.i===1&&TOUCH&&!KEYB&&NPAD<2){st.msg=st.t+150;}else{mode=st.i+1;go('select',{c:[sel[0],mode===2?(sel[1]<0||sel[1]===sel[0]?(sel[0]+2)%CH.length:sel[1]):-1],ok:[false,false]});}}
 }
 function sHelp(){
-  stripes('#3a1030','#44123a');frame(60,30,520,300,YEL);txt('COMMANDES',320,40,{k:3,a:'c',c:YEL});
-  const L=k=>KL[k]||k;
-  const rows=[['','JOUEUR 1','JOUEUR 2'],['SE DÉPLACER',L('KeyA')+' / '+L('KeyD'),'← / →'],['SAUTER',L('KeyW'),'↑'],["S'ACCROUPIR",L('KeyS'),'↓'],['POING',L('KeyF'),L('KeyI')],['PIED',L('KeyG'),L('KeyO')],['COUP SPÉCIAL',L('KeyH'),L('KeyP')]];
-  rows.forEach((r,i)=>{const y=86+i*22;txt(r[0],90,y,{k:2,c:'#aab0d0'});txt(r[1],360,y,{k:2,a:'c',c:i?'#ffffff':PINK});txt(r[2],500,y,{k:2,a:'c',c:i?'#ffffff':YEL});});
-  txt('PARADE : RECULER.     BALAYAGE : BAS + PIED.     EN L\'AIR : POING OU PIED.',320,250,{a:'c',c:YEL});
-  txt('LE COUP SPÉCIAL CONSOMME UN TIERS DE LA JAUGE DE RIFIFI.',320,266,{a:'c',c:YEL});
-  txt('EN SOLO, LES FLÈCHES DÉPLACENT AUSSI LE JOUEUR 1, ET I, O, P FRAPPENT AUSSI.',320,282,{a:'c',c:'#aab0d0'});
-  txt(TOUCH&&!KEYB?'AU DOIGT : CROIX À GAUCHE, BOUTONS À DROITE.     VALIDER : RETOUR':'ÉCHAP : PAUSE     M : SON     ENTRÉE : RETOUR',320,306,{a:'c',c:'#c0c4e0'});
-  if(kOK()||kBack()||press.KeyF){SFX.blip();go('title',{i:2});}
+  stripes('#3a1030','#44123a');frame(60,30,520,300,YEL);
+  const L=k=>KL[k]||k,pg=st.pg||0,GRN='#70e0a0',tc=TOUCH&&!KEYB&&!PADON;
+  if(!pg){txt('COMMANDES',320,40,{k:3,a:'c',c:YEL});
+    const rows=[['','JOUEUR 1','JOUEUR 2'],['SE DÉPLACER',L('KeyA')+' / '+L('KeyD'),'← / →'],['SAUTER',L('KeyW'),'↑'],["S'ACCROUPIR",L('KeyS'),'↓'],['POING',L('KeyF'),L('KeyI')],['PIED',L('KeyG'),L('KeyO')],['COUP SPÉCIAL',L('KeyH'),L('KeyP')]];
+    rows.forEach((r,i)=>{const y=68+i*17;txt(r[0],90,y,{k:2,c:'#aab0d0'});txt(r[1],360,y,{k:2,a:'c',c:i?'#ffffff':PINK});txt(r[2],500,y,{k:2,a:'c',c:i?'#ffffff':YEL});});
+    txt('PARADE : RECULER.     BALAYETTE : BAS + PIED.     EN L\'AIR : POING OU PIED.',320,194,{a:'c',c:YEL});
+    txt('LE COUP SPÉCIAL CONSOMME UN TIERS DE LA JAUGE DE RIFIFI.',320,208,{a:'c',c:YEL});
+    txt('À LA MANETTE',320,226,{a:'c',c:GRN});
+    txt('CROIX OU STICK : BOUGER.     X : POING.     A : PIED.     B OU Y : COUP SPÉCIAL.     MENU : PAUSE.',320,240,{a:'c',c:'#ffffff'});
+    txt('LA PREMIÈRE MANETTE ALLUMÉE JOUE LE JOUEUR 1, LA DEUXIÈME LE JOUEUR 2.',320,254,{a:'c',c:'#aab0d0'});
+    txt('EN SOLO, LES FLÈCHES DÉPLACENT AUSSI LE JOUEUR 1, ET I, O, P FRAPPENT AUSSI.',320,272,{a:'c',c:'#aab0d0'});
+    if((tick>>4)&1)txt(tc?'TOUCHE L\'ÉCRAN : LES ENCHAÎNEMENTS':tk('ENTRÉE : LES ENCHAÎNEMENTS'),320,290,{k:2,a:'c',c:'#ffffff'});
+    txt(tc?'AU DOIGT : CROIX À GAUCHE, BOUTONS À DROITE.':tk('ÉCHAP : RETOUR')+(PADON?'':'     M : SON     ÉCHAP EN COMBAT : PAUSE'),320,314,{a:'c',c:'#c0c4e0'});
+    if(kBack()){SFX.blip();return go('title',{i:2});}
+    if(kOK()||press.KeyF||press.KeyD||press.ArrowRight){SFX.blip();st.pg=1;}
+  }else{txt('ENCHAÎNEMENTS',320,40,{k:3,a:'c',c:YEL});
+    txt('APPUIE SUR LA TOUCHE SUIVANTE DÈS QUE TON COUP TOUCHE.',320,70,{a:'c',c:PINK});
+    const F=L('KeyF'),G=L('KeyG'),S='   ';
+    txt('CLAVIER',84,88,{c:'#aab0d0'});txt('MANETTE',204,88,{c:'#aab0d0'});
+    [[F+S+F+S+G,'X   X   A','HIGH KICK'],[F+S+G+S+G,'X   A   A','LOW KICK + BALAYETTE'],[G+S+G,'A   A','BALAYETTE'],[G+S+F+S+G,'A   X   A','HIGH KICK'],[F+' + '+G,'X + A','COUP DE PIED SAUTÉ']]
+      .forEach((r,i)=>{const y=102+i*24;txt(r[0],84,y,{k:2,c:PINK});txt(r[1],204,y,{k:2,c:GRN});txt(r[2],318,y,{k:2,c:'#ffffff'});});
+    txt(F+' + '+G+' : LES DEUX TOUCHES EN MÊME TEMPS, SANS AVOIR BESOIN DE TOUCHER AVANT.',320,228,{a:'c',c:YEL});
+    txt('LE HIGH KICK, LA BALAYETTE ET LE COUP DE PIED SAUTÉ FONT TOMBER L\'ADVERSAIRE.',320,244,{a:'c',c:'#ffffff'});
+    txt('DANS UN ENCHAÎNEMENT, CHAQUE COUP FRAPPE UN PEU MOINS FORT QUE LE PRÉCÉDENT.',320,258,{a:'c',c:'#aab0d0'});
+    txt('JOUEUR 2 : '+L('KeyI')+' POUR LE POING, '+L('KeyO')+' POUR LE PIED.',320,272,{a:'c',c:'#aab0d0'});
+    if((tick>>4)&1)txt(tc?'TOUCHE L\'ÉCRAN : RETOUR':tk('ENTRÉE : RETOUR'),320,292,{k:2,a:'c',c:'#ffffff'});
+    if(press.KeyA||press.ArrowLeft){SFX.blip();st.pg=0;}
+    else if(kOK()||kBack()||press.KeyF){SFX.blip();go('title',{i:2});}
+  }
 }
 function sSelect(){
   playSong('menu');stripes('#1c1440','#221a4c');
@@ -516,7 +608,7 @@ function sSelect(){
     txt('COUP SPÉCIAL',x,58,{c:'#8088b0'});txt(c.sp,x,70,{c:col});wrap('« '+c.qi+' »',x,88,154,{c:'#ffffff'},11);}
   if(solo&&st.c[1]<0){const tc=TOUCH&&!KEYB;
     if(!ph){txt('PUIS TU CHOISIRAS',405,tc?66:76,{a:'c',c:'#aab0d0'});txt('TON ADVERSAIRE ET LE DÉCOR',405,tc?78:88,{a:'c',c:'#aab0d0'});if(tc){txt('TOUCHE UN PORTRAIT,',405,96,{a:'c',c:YEL});txt('PUIS VALIDER',405,108,{a:'c',c:YEL});}}
-    else{txt('ADVERSAIRE AU HASARD',405,66,{a:'c',c:YEL});txt(tc?'OU TOUCHE UN PORTRAIT':'OU CHOISIS UN PORTRAIT',405,84,{a:'c',c:'#aab0d0'});txt(tc?'PUIS VALIDER':'ENTRÉE : VALIDER',405,96,{a:'c',c:'#aab0d0'});}}
+    else{txt('ADVERSAIRE AU HASARD',405,66,{a:'c',c:YEL});txt(tc?'OU TOUCHE UN PORTRAIT':'OU CHOISIS UN PORTRAIT',405,84,{a:'c',c:'#aab0d0'});txt(tc?'PUIS VALIDER':tk('ENTRÉE : VALIDER'),405,96,{a:'c',c:'#aab0d0'});}}
   CH.forEach((c,i)=>{const x=154+(i%5)*67,y=136+Math.floor(i/5)*108;R(OUT,x-2,y-2,68,104);g.drawImage(c.por,8,0,64,100,x,y,64,100);
     if(ph&&i===st.c[0])R('rgba(14,10,28,.6)',x,y,64,100);
     for(let p=0;p<2;p++)if(st.c[p]===i){const col=p?YEL:PINK;if(st.ok[p]||(tick>>2)&1){const o=p*3;R(col,x-3+o,y-3+o,70-2*o,3);R(col,x-3+o,y+100-o,70-2*o,3);R(col,x-3+o,y-3+o,3,106-2*o);R(col,x+64-o,y-3+o,3,106-2*o);}
@@ -546,7 +638,7 @@ function sStage(){
   const A1=CH[st.a].name,B1=st.b>=0?CH[st.b].name:'ADVERSAIRE AU HASARD';
   txt(A1+'   VS   '+B1,320,264,{a:'c',c:'#ffffff'});
   if(solo)txt(st.b>=0?'PUIS LES 8 AUTRES, TIRÉS AU SORT':'9 ADVERSAIRES TIRÉS AU SORT',320,278,{a:'c',c:'#aab0d0'});
-  if(!st.ok&&(tick>>4)&1)txt(tc?'TOUCHE UN DÉCOR, PUIS VALIDER':'ENTRÉE : VALIDER     ÉCHAP : RETOUR',320,300,{k:2,a:'c',c:'#ffffff'});
+  if(!st.ok&&(tick>>4)&1)txt(tc?'TOUCHE UN DÉCOR, PUIS VALIDER':tk('ENTRÉE : VALIDER     ÉCHAP : RETOUR'),320,300,{k:2,a:'c',c:'#ffffff'});
   if(st.ok){st.w=(st.w||0)+1;if(st.w>24){const sN=st.i-1,a=st.a,b=st.b;
     if(solo){ladder=shuf(CH.map((c,i)=>i).filter(i=>i!==a));
       if(b>=0){ladder.splice(ladder.indexOf(b),1);ladder.unshift(b);}
@@ -594,21 +686,25 @@ function drawHUD(){
     const gx=p?W-10-150:10;R(OUT,gx-3,338,156,14);for(let i=0;i<3;i++){const v=clamp((f.gauge-i*33.4)/33.3,0,1),sx=gx+i*50.5;R('#232042',sx,341,49,8);R(v>=1?((tick>>2)&1?'#ffffff':PINK):'#a01c58',sx,341,Math.round(49*v),8);}
     txt('RIFIFI',p?gx-6:gx+158,338,{a:p?'r':'l',c:PINK,o:'#1a1020'});
   }
-  const L=k=>KL[k]||k,cap=(x,y,k,s,c)=>{R(OUT,x-2,y-2,15,15);R(YEL,x-1,y-1,13,13);R('#ffffff',x,y,11,9);txt(L(k),x+6,y+1,{a:'c',c:'#141026',sh:0});txt(s,x+16,y+1,{c,o:'#1a1020'});};
-  if(!P[0].cpu&&!(TOUCH&&!KEYB)){cap(10,322,'KeyF','POING','#ffffff');cap(64,322,'KeyG','PIED','#ffffff');cap(112,322,'KeyH','SPÉCIAL',PINK);}
-  if(!P[1].cpu){cap(474,322,'KeyI','POING','#ffffff');cap(528,322,'KeyO','PIED','#ffffff');cap(576,322,'KeyP','SPÉCIAL',YEL);}
+  // rappel des touches : celles de la manette si le joueur en tient une
+  const pd=[padSlot[0]!=null||(mode===1&&NPAD>0),padSlot[1]!=null&&mode===2],PB={KeyF:'X',KeyG:'A',KeyH:'B',KeyI:'X',KeyO:'A',KeyP:'B'};
+  const L=k=>KL[k]||k,cap=(x,y,k,s,c,j)=>{R(OUT,x-2,y-2,15,15);R(pd[j]?'#70e0a0':YEL,x-1,y-1,13,13);R('#ffffff',x,y,11,9);txt(pd[j]?PB[k]:L(k),x+6,y+1,{a:'c',c:'#141026',sh:0});txt(s,x+16,y+1,{c,o:'#1a1020'});};
+  if(!P[0].cpu&&(pd[0]||!(TOUCH&&!KEYB))){cap(10,322,'KeyF','POING','#ffffff',0);cap(64,322,'KeyG','PIED','#ffffff',0);cap(112,322,'KeyH','SPÉCIAL',PINK,0);}
+  if(!P[1].cpu){cap(474,322,'KeyI','POING','#ffffff',1);cap(528,322,'KeyO','PIED','#ffffff',1);cap(576,322,'KeyP','SPÉCIAL',YEL,1);}
   const t=Math.ceil(fight.time/60);R(OUT,300,8,40,30);R('#141026',302,10,36,26);txt(String(Math.max(0,t)).padStart(2,'0'),320,10,{k:2,a:'c',c:t<=10?'#ff5040':'#ffffff'});
 }
 function sFight(){
   const F=fight;
   if(kBack()){paused=!paused;SFX.blip();}
-  if(paused){renderFight();R('rgba(8,6,24,.65)',0,0,W,H);txt('PAUSE',320,110,{k:5,a:'c',c:YEL});txt(TOUCH&&!KEYB?'PAUSE : REPRENDRE':'ÉCHAP : REPRENDRE',320,190,{k:2,a:'c'});txt(TOUCH&&!KEYB?'SPÉCIAL : QUITTER LE COMBAT':'RETOUR ARRIÈRE : QUITTER LE COMBAT',320,216,{a:'c',c:'#aab0d0'});
+  if(paused){renderFight();R('rgba(8,6,24,.65)',0,0,W,H);txt('PAUSE',320,110,{k:5,a:'c',c:YEL});txt(PADON?'B OU MENU : REPRENDRE':TOUCH&&!KEYB?'PAUSE : REPRENDRE':'ÉCHAP : REPRENDRE',320,190,{k:2,a:'c'});txt(PADON?'Y : QUITTER LE COMBAT':TOUCH&&!KEYB?'SPÉCIAL : QUITTER LE COMBAT':'RETOUR ARRIÈRE : QUITTER LE COMBAT',320,216,{a:'c',c:'#aab0d0'});
     if(press.Backspace||(TOUCH&&press.KeyH)){paused=false;go('title');}return;}
   F.pt++;
   if(F.phase==='intro'){if(F.pt===1)SFX.bell();if(F.pt>110){F.phase='play';F.pt=0;}}
-  if(stopT>0)stopT--;else{
-    const act=F.phase==='play';
+  const act=F.phase==='play';F.lat=F.lat||[{},{}];
+  // pendant l'arrêt sur image d'un coup qui porte, on retient les touches frappées : elles comptent dès la reprise (enchaînements)
+  if(stopT>0){stopT--;if(act)for(let i=0;i<2;i++)if(!P[i].cpu){const q=readInp(i,!i&&mode===1),l=F.lat[i];if(q.p)l.p=1;if(q.k)l.k=1;if(q.s)l.s=1;l.q=((l.q||'')+(q.p?'p':'')+(q.k?'k':'')).slice(0,2);}}else{
     const i0=act?(P[0].cpu?cpuInp(P[0],P[1],F.lv):readInp(0,mode===1)):{},i1=act?(P[1].cpu?cpuInp(P[1],P[0],F.lv):readInp(1)):{};
+    [i0,i1].forEach((q,i)=>{const l=F.lat[i];if(l.q)q.q=l.q+(q.p?'p':'')+(q.k?'k':'');if(l.p)q.p=1;if(l.k)q.k=1;if(l.s)q.s=1;F.lat[i]={};});
     if(P[0].st!=='win')upd(P[0],P[1],i0);if(P[1].st!=='win')upd(P[1],P[0],i1);
     tryHit(P[0],P[1]);tryHit(P[1],P[0]);tryProp(P[0]);tryProp(P[1]);updProps();
     const a=P[0],b=P[1],dx=b.x-a.x;
@@ -722,7 +818,7 @@ function loop(ts){
   while(acc>=1000/60&&n<4){acc-=1000/60;n++;
     tick++;st.t++;
     if(loaded<toLoad){R('#08070f',0,0,W,H);txt('CHARGEMENT...',320,170,{k:2,a:'c'});R(PINK,220,200,200*loaded/toLoad,6);}
-    else{if(scene==='fight'&&fight)fight.lv=levelFor();if(TAP&&TAP.touch&&(scene==='vs'||scene==='result'||scene==='help'))press.Enter=1;SC[scene]();}
+    else{pollPads();if(scene==='fight'&&fight)fight.lv=levelFor();if(TAP&&TAP.touch&&(scene==='vs'||scene==='result'||scene==='help'))press.Enter=1;SC[scene]();}
     if(muted)txt('SON COUPÉ',W-6,H-26,{a:'r',c:'#c0c4e0'});
     if(TOUCH){const bc=document.body.classList;bc.toggle('menu',scene!=='fight');bc.toggle('noback',scene==='title'||scene==='vs');}
     if(TOUCH)document.getElementById('bs').classList.toggle('rdy',scene==='fight'&&!!fight&&P[0]&&P[0].gauge>=34);
