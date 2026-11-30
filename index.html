@@ -192,7 +192,7 @@ const SFX={
    case'beam':gl(900,700,0,.12,'square',.1);gl(2200,240,.16,.3,'sawtooth',.12);break;
    case'heart':gl(300,900,0,.14,'sine',.25);noise(.05,.3,7000,T+.15);gl(700,500,.2,.2,'triangle',.15);break;
    case'fire':noise(.7,.4,700,T);gl(130,70,0,.6,'sawtooth',.14);break;
-   case'crows':[69,72,76].forEach((m,i)=>tone(mf(m),T+i*.12,.4,'sine',.14));[.3,.45,.6].forEach(d=>{noise(.07,.2,2600,T+d);gl(700,420,d,.08,'sawtooth',.06);});break;
+   case'crows':[69,72,76].forEach((m,i)=>tone(mf(m),T+i*.12,.4,'sine',.14));[.3,.45].forEach(d=>{noise(.07,.2,2600,T+d);gl(700,420,d,.08,'sawtooth',.06);});break;
    case'bass':gl(190,34,.12,.6,'sine',.6);gl(95,30,.12,.6,'square',.12);noise(.25,.3,300,T+.12);[84,84,84].forEach((m,i)=>tone(mf(m),T-.08+i*.04,.03,'square',.07));break;
   }},
  bell(){if(AC)[76,79,84].forEach((m,i)=>tone(mf(m),AC.currentTime+i*.1,.3,'triangle',.14));},
@@ -340,7 +340,7 @@ function spawnSpec(f,o){
    case'sonic':N({x:f.x+d*50,y:FLOOR-112,vx:d*8.2,r:30});break;
    case'heart':N({x:f.x+d*64,y:FLOOR-104,vx:d*4.4,r:42,dmg:16,push:10});break;
    case'notes':for(let i=0;i<3;i++)N({x:f.x+d*52,y:FLOOR-112,vx:d*7,dl:i*7,ph:i*2.1,dmg:6,stun:12,push:4,r:22});break;
-   case'crows':[-150,-96,-44].forEach((h,i)=>N({x:f.x-d*20,y:FLOOR+h,vx:d*(8.8-i*.6),dl:i*5,dmg:6,stun:12,push:5,r:22}));break;
+   case'crows':[-96,-44].forEach((h,i)=>N({x:f.x-d*20,y:FLOOR+h,vx:d*(8.8-i*.6),dl:i*5,dmg:6,stun:12,push:5,r:22}));break;
    case'fire':N({x:f.x+d*46,y:FLOOR,vx:d*6.6,r:26,gnd:1,dmg:14});break;
    case'ring':N({x:f.x,y:FLOOR-70,rad:10,life:20,dmg:12,push:13,stun:20});shake=5;break;
    case'bass':[-1,1].forEach(q=>N({x:f.x+q*30,y:FLOOR,vx:q*8.5,r:26,gnd:1,life:30,dmg:13,push:9}));shake=10;break;
