@@ -387,8 +387,8 @@ function spawnSpec(f,o){
   const k=f.ch.sx,d=f.dir,N=q=>projs.push(Object.assign({o:f,t:0,k,d,dmg:13,stun:18,push:8,kd:false,r:28,vx:0,vy:0,sx0:f.x},q));
   switch(k){
    case'sonic':N({x:f.x+d*50,y:FLOOR-112,vx:d*8.2,r:30});break;
-   case'heart':N({x:f.x+d*64,y:FLOOR-104,vx:d*4.4,r:42,dmg:16,push:10});break;
-   case'notes':for(let i=0;i<3;i++)N({x:f.x+d*52,y:FLOOR-112,vx:d*7,dl:i*7,ph:i*2.1,dmg:6,stun:12,push:4,r:22});break;
+   case'heart':N({x:f.x+d*64,y:FLOOR-104,vx:d*4.4,r:42,dmg:12,push:10});break;      // 13 points comme les autres (30/11/2026)
+   case'notes':for(let i=0;i<3;i++)N({x:f.x+d*52,y:FLOOR-112,vx:d*7,dl:i*7,ph:i*2.1,dmg:i?4:5,stun:12,push:4,r:22});break;   // 13 points à trois notes (30/11/2026)
    case'crows':[-96,-44].forEach((h,i)=>N({x:f.x-d*20,y:FLOOR+h,vx:d*(8.8-i*.6),dl:i*5,dmg:6,stun:12,push:5,r:22}));break;
    case'fire':N({x:f.x+d*46,y:FLOOR,vx:d*6.6,r:26,gnd:1,dmg:14});break;
    case'ring':N({x:f.x,y:FLOOR-70,rad:10,life:30,dmg:12,push:13,stun:20});shake=5;break;
